@@ -1,4 +1,5 @@
 // ブラウザで最後まで自動で遊び、エラーとはみ出しを調べる: node test/play.js [保存先]
+// 公開ページで試すとき: GAME_URL=https://... node test/play.js
 const { chromium } = require('playwright'), path = require('path');
 (async () => {
   const out = process.argv[2], b = await chromium.launch(), errs = [], runs = [];
@@ -7,7 +8,7 @@ const { chromium } = require('playwright'), path = require('path');
       const p = await b.newPage({ viewport: { width: w, height: h } }); p.setDefaultTimeout(8000);
       p.on('pageerror', (e) => errs.push(name + ' ' + e.message));
       p.on('console', (m) => m.type() === 'error' && !/ERR_|Failed to load/.test(m.text()) && errs.push(name + ' ' + m.text()));
-      await p.goto('file://' + path.resolve(__dirname, '../index.html'));
+      await p.goto(process.env.GAME_URL || 'file://' + path.resolve(__dirname, '../index.html'));
       const shot = async (n) => out && p.screenshot({ path: `${out}/${name}-${bad ? 'bad' : 'good'}-${n}.png` });
       const wide = async (n) => { const o = await p.evaluate(() => { const st = document.querySelector('.stamp'); if (st) st.style.animation = 'none'; const b = document.getElementById('board'); return [document.documentElement.scrollWidth - innerWidth, b.scrollWidth - b.clientWidth]; }); if (o[0] > 0 || o[1] > 0) errs.push(`${name} ${n} はみ出し ${o}`); };
       await p.waitForTimeout(400); await shot('0title'); await wide('title');
