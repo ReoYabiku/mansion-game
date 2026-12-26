@@ -2,7 +2,7 @@
 {
   const L = Logic, $ = (id) => document.getElementById(id), panel = $('panel'), NAMES = Scene.NAMES;
   const yen = L.yen, SAVE = 'yuremasu-best';
-  let G = null, view = {}, busy = 0, picked = 'std';
+  let G = null, view = {}, busy = 0, picked = null;
   const best = () => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch (e) { return {}; } };
 
   // ---- 部品 ----
@@ -37,7 +37,7 @@
 
   function hud() {
     const j = L.job(G), left = j.budget - G.spent, d = j.deadline - G.day;
-    $('money').textContent = left >= 0 ? yen(left) : `${yen(-left)}超過`;
+    $('money').textContent = yen(Math.abs(left)); $('moneyName').textContent = left >= 0 ? '予算' : '借金';
     $('days').textContent = d >= 0 ? `あと${d}日` : `${-d}日遅れ`;
     $('moneyBar').style.width = Math.max(0, left / j.budget * 100) + '%'; $('daysBar').style.width = Math.max(0, d / j.deadline * 100) + '%';
     $('money').parentNode.classList.toggle('bad', left < 0); $('days').parentNode.classList.toggle('bad', d < 0);
@@ -59,10 +59,11 @@
       <p class="dim">金額や日数はゲーム用に単純にしています。</p>`,
       { '[data-job]': (e) => { Sound.ok(); start(e.dataset.job); } });
   }
-  function start(id) { G = L.newGame(id, (Math.random() * 2 ** 31) | 0); picked = 'std'; view = {}; go('survey'); }
+  function start(id) { G = L.newGame(id, (Math.random() * 2 ** 31) | 0); picked = null; view = {}; go('survey'); }
 
   function survey() {
     const j = L.job(G), n = G.holes.length;
+    if (!G.flags.briefed) return brief(j);
     Scene.draw(G, { onDrill: drill, freshHole: G.fresh }); delete G.fresh;
     const msg = n === 0 ? `杭は<b>支持層</b>という硬い地面まで届かせる。黄色い帯が、支持層のありそうな範囲だ。${j.hint}。`
       : n < 3 ? '帯がせまくなったろう。隣どうしの差は、最大でも6mだ。' : n < 6 ? 'だいぶ見えてきた。もう1本掘るか、残りは読みで行くか。' : '全部掘ったのか。まじめだな。';
@@ -71,6 +72,15 @@
       <div class="six">${[...NAMES].map((c, i) => { const [a, b] = L.band(G, i), d = G.holes.includes(i); return `<button type="button" data-hole="${i}" ${d ? 'disabled' : ''} aria-label="${c}地点を掘る">${c}<small>${d ? a * 3 + 'm' : `${a * 3}〜${b * 3}`}</small></button>`; }).join('')}</div>
       <button type="button" class="go" id="next">${n ? '調査を終える' : '調べずに進む'}</button>`,
       { '[data-hole]': (e) => drill(+e.dataset.hole), '#next': () => { Sound.tap(); go('plan'); } });
+  }
+  function brief(j) {
+    Scene.draw(G);
+    show(`<h2>お金のしくみ</h2>${gen(`${j.client}から工事を請け負った。金の流れだけ、先に頭に入れておけ。`)}
+      <ul class="tips"><li>もうけは <b>契約金 ＋ 部屋の売上 − 工事費</b>。売上は引き渡しのときに入ります。</li>
+      <li>工事に使える予算は <b>${yen(j.budget)}</b>。超えた分は借金になり、<b>5割の利息</b>がつきます。</li>
+      <li>工期は <b>${j.deadline}日</b>。1日遅れるごとに ${yen(L.RULE.lateCost)}引かれます。</li>
+      <li>完成後に出る修理代（ツケ）も、もうけから引かれます。</li></ul>
+      <button type="button" class="go" id="next">現場へ行く</button>`, { '#next': () => { G.flags.briefed = true; Sound.tap(); survey(); } });
   }
   function drill(i) { if (G.screen !== 'survey' || G.holes.includes(i)) return; Sound.drill(); change(() => L.drill(G, i)); G.fresh = i; say(`${NAMES[i]}の支持層は深さ${G.depth[i] * 3}メートル`); survey(); }
 
@@ -133,23 +143,37 @@
   }
 
   function frame(fresh) {
-    const n = G.floors.length, last = G.floors[n - 1];
+    const n = G.floors.length, last = G.floors[n - 1], over = G.spent - L.job(G).budget;
     if (n >= G.floorsPlan) { Scene.draw(G, { fresh, rain: fresh && last.rain }); return later(fresh ? 1100 : 0, () => go('check')); }
     Scene.draw(G, { fresh, rain: fresh && last.rain });
     const e = L.dueEvent(G);
     if (e) return later(fresh ? 900 : 0, () => ask(e.id, () => { e.done = true; frame(); }));
+    if (over > 0 && !G.flags.toldOver) return later(fresh ? 900 : 0, () => {
+      Sound.bad();
+      show(`<h2>予算を使い切った</h2>${gen(`ここからは借金で建てる。もう ${yen(over)}借りてるぞ。`, 'shock')}<p>借りた分には5割の利息がつき、最後のもうけから引かれます。部屋が売れれば黒字にはなれますが、使うほど取り分は減ります。</p><button type="button" class="go" id="next">つづける</button>`,
+        { '#next': () => { G.flags.toldOver = true; Sound.tap(); frame(); } });
+    });
     if (!G.forecast) L.makeForecast(G);
+    const before = n ? G.floors[n - 1].type : null, nameOf = (k) => (k === 'open' && lv === 1 ? '店舗' : L.TYPES[k].name);
     const lv = n + 1, share = n / G.floorsPlan;
     const msg = fresh && last.rain ? ['打っている途中で降ってきた！　コンクリートが薄まっちまう……。', 'shock']
       : n === 0 ? ['地震の力は下の階ほど大きい。1階の店舗は高く売れるが、壁が減るぞ。', 'ok']
       : G.flags.thin ? ['この階は鉄筋が少ない。強さは3割減だ。', 'worry'] : share < 0.5 ? ['まだ上の重さがたっぷり乗る階だ。壁をけちるなよ。', 'ok'] : ['ここまで来れば、力もだいぶ弱まる。窓を広げてもいいころだ。', 'happy'];
     show(`<h2>${lv}階をつくる（全${G.floorsPlan}階）</h2>${gen(msg[0], msg[1])}
-      <div class="types" role="group" aria-label="${lv}階のつくり">${Object.entries(L.TYPES).map(([k, t]) => { const r = L.previewFloor(G, k); return `<button type="button" class="opt" data-t="${k}" aria-pressed="${k === picked}"><b>${k === 'open' && lv === 1 ? '店舗' : t.name}</b><span>費用 ${man(t.cost)}<br>売値 ${man(L.floorSale(G, k, lv))}${t.days ? `<br>工期 +${t.days}日` : ''}</span><span class="risk r${r}">${RISK[r]}</span></button>`; }).join('')}</div>
-      <h3>コンクリートを打つ日を選ぶと、工事が進みます</h3>
+      <h3>1. ${lv}階のつくりを選ぶ</h3>
+      <div class="types" role="group" aria-label="${lv}階のつくり">${Object.entries(L.TYPES).map(([k, t]) => { const r = L.previewFloor(G, k); return `<button type="button" class="opt" data-t="${k}" aria-pressed="${k === picked}"><b>${nameOf(k)}</b><span>費用 ${man(t.cost)}<br>売値 ${man(L.floorSale(G, k, lv))}${t.days ? `<br>工期 +${t.days}日` : ''}</span><span class="risk r${r}">${RISK[r]}</span></button>`; }).join('')}</div>
+      <h3 id="when"></h3>
       <div class="week">${G.forecast.map((p, d) => `<button type="button" data-d="${d}" class="${p >= 60 ? 'wet' : ''}" aria-label="${d ? d + '日待つ' : '今日'}、雨の確率${p}%">${d ? d + '日待つ' : '今日'}${sky(p)}<b>${p}%</b></button>`).join('')}</div>
-      <p class="dim">降られると、その階は強さが2割落ち、あとで雨漏りします。無傷・大破などの表示は、震度6強に遭ったときの目安です。</p>`,
-      { '[data-t]': (b) => { picked = b.dataset.t; Sound.tap(); panel.querySelectorAll('[data-t]').forEach((x) => x.setAttribute('aria-pressed', x === b)); },
-        '[data-d]': (b) => { const r = change(() => L.pour(G, picked, +b.dataset.d)); G.forecast = null; Sound.pour(); if (r.rain) { Sound.rain(); float('雨に降られた！'); } say(`${r.level}階が完成。${r.rain ? '雨に降られました' : '晴れました'}`); frame(true); } });
+      <p class="dim">降られると、その階は強さが2割落ち、あとで雨漏りします。無傷・大破などの表示は、震度6強に遭ったときの目安です。${before ? `すぐ下の${n}階は「${n === 1 && before === 'open' ? '店舗' : L.TYPES[before].name}」です。` : ''}</p>`,
+      { '[data-t]': (b) => { picked = b.dataset.t; Sound.tap(); ready(); },
+        '[data-d]': (b) => { const r = change(() => L.pour(G, picked, +b.dataset.d)); G.forecast = null; picked = null; Sound.pour(); if (r.rain) { Sound.rain(); float('雨に降られた！'); } say(`${r.level}階が完成。${r.rain ? '雨に降られました' : '晴れました'}`); frame(true); } });
+    // つくりを選ぶまで、打つ日は押せない。前の階の選択は引き継がない
+    function ready() {
+      panel.querySelectorAll('[data-t]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.t === picked));
+      panel.querySelectorAll('[data-d]').forEach((x) => { x.disabled = !picked; });
+      panel.querySelector('#when').innerHTML = picked ? `2. 打つ日を選んで決定（<b>${nameOf(picked)}・${yen(L.TYPES[picked].cost)}</b>）` : '2. コンクリートを打つ日を選ぶ';
+    }
+    ready();
   }
 
   function check() {
@@ -157,6 +181,8 @@
     // 選んだ手直しを反映した、震度ごとの被害予想
     const T = JSON.parse(JSON.stringify(G)); L.applyRepairs(T);
     const odds = L.BIG.map((q) => { const w = Math.max(...L.seismic(T, q.S).map((x) => L.grade(x.r))); return `<div><b>${q.name}</b><small>確率 ${q.chance}%</small><span class="risk r${w}">${RISK[w]}</span></div>`; }).join('');
+    T.spent += ['leak', 'inject', 'damper'].reduce((a, k) => a + (G.repairs[k] ? L.repairCost(G, k) : 0), 0);
+    const b = L.books(T);
     Scene.draw(G);
     const item = (k, name, note) => `<button type="button" class="opt" role="checkbox" aria-checked="${G.repairs[k]}" data-k="${k}"><b>${G.repairs[k] ? '✓ ' : ''}${name}（${yen(L.repairCost(G, k))}）</b><span>${note}</span></button>`;
     show(`<h2>引き渡し前、最後の手直し</h2>${gen(thin ? '直すなら今だ。ただし、減らした鉄筋はもうコンクリートの中。だれにも見えないし、だれにも直せない。' : '直すなら今しかない。引き渡したら、あとは時間が答えを出す。', thin ? 'worry' : 'ok')}
@@ -164,6 +190,7 @@
       <div class="odds">${odds}</div>
       <div class="opts">${item('damper', '制震ダンパーを付ける', '揺れを2割おさえる装置。どの階にも効く')}
       ${w ? item('leak', `雨で弱った${w}か所を補修`, '雨漏りを防ぎ、強さもほぼ戻る') : ''}${s ? item('inject', `短い杭${s}本の下を薬で固める`, '沈むのを防ぐ。届いたことにした杭も、これで本当に届く') : ''}</div>
+      <div class="debt"><span>いま引き渡した場合のもうけ（手直し代こみ）</span><b class="big">${yen(b.profit)}</b>${b.over ? `<em>借金 ${yen(b.over)}の利息 −${yen(Math.ceil(b.over * L.RULE.interest))}を引いた額</em>` : ''}<span>完成後にツケが来ると、ここから減ります。</span></div>
       <button type="button" class="go" id="next">引き渡す</button>`,
       { '[data-k]': (b) => { const k = b.dataset.k; G.repairs[k] = !G.repairs[k]; Sound.tap(); check(); panel.querySelector(`[data-k="${k}"]`).focus(); },
         '#next': () => { change(() => L.handover(G)); G.step = 0; Sound.ok(); go('years'); } });
@@ -214,12 +241,14 @@
     const line = (k, v, note) => `<dt>${k}${note ? `<small>${note}</small>` : ''}</dt><dd class="${v < 0 ? 'neg' : ''}">${v < 0 ? yen(v) : '＋' + yen(v)}</dd>`;
     // 同じ原因はまとめて1行にする
     const merged = []; r.debts.forEach((d) => { const m = merged.find((x) => x.cause === d.cause && x.effect === d.effect); if (m) { m.cost += d.cost; m.n++; } else merged.push({ ...d, n: 1 }); });
-    const advice = r.collapsed ? '下の階に壁を多く。迷ったら制震ダンパー。それだけで結末は変わる。' : r.owed <= 0 ? 'ツケなしとは恐れ入った。次は、もっと攻めた設計でも行けるんじゃないか？' : r.owed >= 40 ? 'もうけたつもりが、あとから全部出ていったな。' : r.total >= 60 ? '守るところは守って、稼ぐところで稼いだ。いい仕事だ。' : '悪くない。どのツケが高かったか、よく見ておけよ。';
+    const advice = r.collapsed ? '下の階に壁を多く。迷ったら制震ダンパー。それだけで結末は変わる。' : r.rank === '不可' ? (r.over ? '借金の利息に食われたな。階数を欲ばらず、予算の中で建てるのが先だ。' : 'これじゃ手元に残らん。いちばん大きい赤字の行を、次は消してみろ。') : r.owed <= 0 ? 'ツケなしとは恐れ入った。次は、もっと攻めた設計でも行けるんじゃないか？' : r.owed >= 40 ? 'もうけたつもりが、あとから全部出ていったな。' : r.total >= 60 ? '守るところは守って、稼ぐところで稼いだ。いい仕事だ。' : '悪くない。どのツケが高かったか、よく見ておけよ。';
+    const inn = r.rows.filter((x) => x.v >= 0), out = r.rows.filter((x) => x.v < 0), sum = (a) => a.reduce((t, x) => t + x.v, 0);
     show(`<p class="nick"><small>あなたは</small>${r.title}</p>
       <div class="bill"><span class="stamp ${r.rank.length > 1 ? 'two' : ''}">${r.rank}</span><h2>ツケの請求書</h2>
-        <dl>${r.rows.map((x) => line(x.k, x.v)).join('')}<h4>あとから来たツケ</h4>${merged.length ? merged.map((d) => line(d.cause, -d.cost, d.effect + (d.n > 1 ? `（${d.n}回）` : ''))).join('') : '<dt>ありません</dt><dd>0円</dd>'}
+        <dl><h4>入ったお金</h4>${inn.map((x) => line(x.k, x.v, x.note)).join('')}<h4>出ていったお金</h4>${out.map((x) => line(x.k, x.v, x.note)).join('')}<dt class="sub2">引き渡した時点のもうけ</dt><dd class="sub2 ${sum(r.rows) < 0 ? 'neg' : ''}">${yen(sum(r.rows))}</dd><h4>あとから来たツケ</h4>${merged.length ? merged.map((d) => line(d.cause, -d.cost, d.effect + (d.n > 1 ? `（${d.n}回）` : ''))).join('') : '<dt>ありません</dt><dd>0円</dd>'}
         <dt class="sum">最終のもうけ</dt><dd class="sum ${r.total < 0 ? 'neg' : ''}">${yen(r.total)}</dd></dl></div>
       ${gen(advice, r.collapsed ? 'worry' : r.total >= 35 ? 'happy' : 'ok')}
+      ${r.over && r.total >= 0 && !r.collapsed ? `<p class="dim">予算は超えましたが、部屋の売上が工事費と利息を上回ったので黒字です。予算内なら、利息の分だけもうけが増えていました。</p>` : ''}
       ${old && isBest ? '<p>この土地の最高記録です。</p>' : ''}
       <button type="button" class="go" id="again">同じ条件の別の現場に挑む</button><button type="button" class="sub" id="home">土地を選びなおす</button>`,
       { '#again': () => { Sound.ok(); start(j.id); }, '#home': () => { Sound.tap(); home(); } });
@@ -237,7 +266,7 @@
   label();
   // 公開ページが更新されても、遊んでいる途中の状態を引き継ぐ
   const hot = window.claude && window.claude.hot;
-  const boot = (d) => { if (d && d.G && d.G.screen && d.G.screen !== 'title') { G = d.G; view = d.view || {}; picked = d.picked || 'std'; go(G.screen); } else home(); };
+  const boot = (d) => { if (d && d.G && d.G.screen && d.G.screen !== 'title') { G = d.G; view = d.view || {}; picked = d.picked || null; go(G.screen); } else home(); };
   if (hot && hot.snapshot) hot.snapshot(() => ({ G, view, picked }));
   if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
 }

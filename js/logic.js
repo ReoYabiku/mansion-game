@@ -9,7 +9,7 @@
     settleChance: [0, 0.45, 0.75, 0.95],
     floorDays: 6, rainQuality: 0.8, leakCost: 5, leakFix: 3,
     injectCost: 7, damperCost: 14, damperEffect: 0.8,
-    lateCost: 3, interest: 0.2,
+    lateCost: 3, interest: 0.5,
     minor: 0.8, major: 1.05, collapse: 1.5,
     minorCost: 3, majorCost: 14, collapseCost: 250,
   };
@@ -26,13 +26,13 @@
   const JOBS = [
     { id: 'paddy', name: '元・水田の平地', client: '地主のトメさん', wish: '孫の代まで残る家にして',
       rule: '最後の大地震で無傷なら、お礼 2,000万円', hint: '支持層は深め。となりとの差は小さそう',
-      budget: 235, deadline: 66, land: 2, fee: 85, typical: 43, level: 'はじめての人向け' },
+      budget: 262, deadline: 66, land: 2, fee: 85, typical: 43, level: 'はじめての人向け' },
     { id: 'hill', name: '丘の造成地', client: '画家のカケルさん', wish: 'とにかく眺めがほしい',
       rule: '大開口の階は、売値がさらに 400万円アップ', hint: '片側へ向かって、どんどん深くなる',
-      budget: 210, deadline: 66, land: 0, fee: 60, typical: 35, level: 'ふつう' },
+      budget: 230, deadline: 66, land: 0, fee: 60, typical: 35, level: 'ふつう' },
     { id: 'delta', name: '川沿いの三角州', client: '商店会長のゴロウさん', wish: '祭りの日までに間に合わせて',
       rule: '工期より早く終わると、1日につき 200万円', hint: '昔の川が埋まっている。深さはでこぼこ',
-      budget: 215, deadline: 68, land: 0, fee: 60, typical: 34, level: 'むずかしい' },
+      budget: 235, deadline: 68, land: 0, fee: 60, typical: 34, level: 'むずかしい' },
   ];
   const job = (G) => JOBS.find((j) => j.id === G.job);
 
@@ -240,18 +240,22 @@
   }
 
   // ---- 精算 ----
-  function settle(G) {
+  // 引き渡した時点のお金の出入り。完成後のツケはまだ入っていない
+  function books(G) {
     const j = job(G);
-    const last = G.future[G.future.length - 1];
     const sale = G.floors.reduce((a, f, i) => a + floorSale(G, f.type, i + 1), 0);
     const over = Math.max(0, G.spent - j.budget), interest = Math.ceil(over * RULE.interest);
     const late = Math.max(0, G.day - j.deadline), early = Math.max(0, j.deadline - G.day);
     // 地盤が深い現場に当たっただけで損をしないよう、必要だった杭の長さは契約金で精算する
     const fee = j.fee + (G.depth.reduce((a, b) => a + b, 0) - j.typical) * RULE.segCost;
-    const rows = [{ k: '契約金（杭の長さで精算）', v: fee }, { k: '部屋の売上', v: sale }, { k: '工事にかかったお金', v: -G.spent }];
-    if (interest) rows.push({ k: '予算オーバーの利息', v: -interest });
+    const rows = [{ k: '施主からの契約金', v: fee, note: '必要だった杭の長さで精算' }, { k: `部屋の売上（${G.floors.length}階分）`, v: sale }, { k: '工事費', v: -G.spent }];
+    if (interest) rows.push({ k: '借金の利息', v: -interest, note: `予算を ${yen(over)}オーバー。その5割` });
     if (late) rows.push({ k: `工期の遅れ ${late}日`, v: -late * RULE.lateCost });
     if (early) { const v = G.job === 'delta' ? early * 2 : Math.floor(early / 2); if (v) rows.push({ k: `早い引き渡し ${early}日`, v }); }
+    return { rows, over, late, profit: rows.reduce((a, r) => a + r.v, 0) };
+  }
+  function settle(G) {
+    const last = G.future[G.future.length - 1], { rows, over, late } = books(G);
     const intact = last.kind === 'quake' && last.year === 12 && last.debts.length === 0;
     if (G.job === 'paddy' && intact) rows.push({ k: 'トメさんのお礼', v: 20 });
     const debts = G.future.flatMap((s) => s.debts);
@@ -259,7 +263,7 @@
     const total = rows.reduce((a, r) => a + r.v, 0) - owed;
     const collapsed = last.kind === 'quake' && last.collapsed >= 0;
     const rank = collapsed ? '不可' : total >= 60 ? '優' : total >= 35 ? '良' : total >= 5 ? '可' : '不可';
-    return { rows, debts, owed, total, rank, intact, collapsed, title: nickname(G, { total, collapsed, owed, intact, late }) };
+    return { rows, over, debts, owed, total, rank, intact, collapsed, title: nickname(G, { total, collapsed, owed, intact, late }) };
   }
   function nickname(G, r) {
     const short = G.piles.some((p) => p.short), thin = G.floors.some((f) => f.thin);
@@ -280,6 +284,6 @@
   };
 
   root.Logic = { RULE, BIG, TYPES, JOBS, EVENTS, job, rnd, newGame, drill, band, defaultOrder, drivePile, splice, spliceCost, settleChance, settleCost,
-    makeForecast, floorSale, pour, seismic, grade, previewFloor, dueEvent, shortPiles, rainFloors, repairCost, applyRepairs, handover, settle, yen };
+    makeForecast, floorSale, pour, seismic, grade, previewFloor, dueEvent, shortPiles, rainFloors, repairCost, applyRepairs, handover, books, settle, yen };
   if (typeof module !== 'undefined') module.exports = root.Logic;
 })(typeof window !== 'undefined' ? window : globalThis);

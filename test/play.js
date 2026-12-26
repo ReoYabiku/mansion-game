@@ -12,7 +12,7 @@ const { chromium } = require('playwright'), path = require('path');
       const shot = async (n) => out && p.screenshot({ path: `${out}/${name}-${bad ? 'bad' : 'good'}-${n}.png` });
       const wide = async (n) => { const o = await p.evaluate(() => { const st = document.querySelector('.stamp'); if (st) st.style.animation = 'none'; const b = document.getElementById('board'); return [document.documentElement.scrollWidth - innerWidth, b.scrollWidth - b.clientWidth]; }); if (o[0] > 0 || o[1] > 0) errs.push(`${name} ${n} はみ出し ${o}`); };
       await p.waitForTimeout(400); await shot('0title'); await wide('title');
-      await p.click(`[data-job=${bad ? 'delta' : 'paddy'}]`); await p.waitForTimeout(1000);
+      await p.click(`[data-job=${bad ? 'delta' : 'paddy'}]`); await p.click('#next'); await p.waitForTimeout(1000);
       if (!bad) { if (name === 'phone') await p.click('[data-hole="1"]'); else await p.locator('[data-spot="1"]').click({ position: { x: 25, y: 40 } }); await p.click('[data-hole="4"]'); await p.waitForTimeout(700); }
       await shot('1survey'); await wide('survey');
       await p.click('#next'); await shot('2plan'); if (bad) await p.click('[data-n="8"]'); await p.click('#next'); await p.waitForTimeout(300); await shot('3order'); await wide('order');
@@ -25,7 +25,7 @@ const { chromium } = require('playwright'), path = require('path');
         if (key && !seen.has(key)) { seen.add(key); await p.waitForTimeout(1000); await shot(key); await wide(key); }
         if (s.again) break;
         if (s.fix) await p.click(bad ? '#skip' : '#fix');
-        else if (s.day) { floor = await p.locator('[data-storey]').count(); await p.click(`[data-t=${bad ? 'open' : floor < 1 ? 'wall' : floor > 3 ? 'open' : 'std'}]`); await p.click(`[data-d="${bad ? 0 : await p.evaluate(() => { const v = [...document.querySelectorAll('[data-d] b')].map((x) => parseInt(x.textContent)); return v.indexOf(Math.min(...v)); })}"]`); }
+        else if (s.day) { if (await p.locator('[data-d]:enabled').count()) errs.push(name + ' 選ぶ前に打つ日が押せる'); floor = await p.locator('[data-storey]').count(); await p.click(`[data-t=${bad ? 'open' : floor < 1 ? 'wall' : floor > 3 ? 'open' : 'std'}]`); await p.click(`[data-d="${bad ? 0 : await p.evaluate(() => { const v = [...document.querySelectorAll('[data-d] b')].map((x) => parseInt(x.textContent)); return v.indexOf(Math.min(...v)); })}"]`); }
         else if (s.ev) await p.locator(bad ? '[data-c]' : '[data-c="0"]').last().click();
         else if (s.next) await p.click('#next');
         else if (/地震/.test(s.h) && !seen.has('q' + s.h)) { seen.add('q' + s.h); await p.waitForTimeout(1500); await shot('quake' + seen.size); }
