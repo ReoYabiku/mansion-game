@@ -41,19 +41,19 @@
     $('days').textContent = d >= 0 ? `あと${d}日` : `${-d}日遅れ`;
     $('moneyBar').style.width = Math.max(0, left / j.budget * 100) + '%'; $('daysBar').style.width = Math.max(0, d / j.deadline * 100) + '%';
     $('money').parentNode.classList.toggle('bad', left < 0); $('days').parentNode.classList.toggle('bad', d < 0);
-    const at = { survey: 0, plan: 1, order: 1, drive: 1, frame: 2, check: 2, years: 3, result: 3 }[G.screen];
+    const at = { survey: 0, plan: 1, order: 1, drive: 1, frame: 2, water: 3, wire: 3, fitout: 3, check: 3, years: 4, result: 4 }[G.screen];
     [...$('steps').children].forEach((li, i) => { li.className = i === at ? 'now' : i < at ? 'done' : ''; if (i === at) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
   }
 
   // ---- 画面 ----
-  const SCREENS = { title, survey, plan, order, drive, frame, check, years, result };
-  function go(screen) { G.screen = screen; busy++; panel.inert = false; document.body.classList.toggle('title', screen === 'title'); banner(''); if (screen !== 'title') hud(); SCREENS[screen](); }
+  const SCREENS = { title, survey, plan, order, drive, frame, water: () => pipes('water'), wire: () => pipes('wire'), fitout, check, years, result };
+  function go(screen) { G.screen = screen; busy++; panel.inert = false; if (screen === 'fitout' || screen === 'wire') $('floats').textContent = ''; document.body.classList.toggle('title', screen === 'title'); document.body.classList.toggle('cut', screen === 'water' || screen === 'wire'); banner(''); if (screen !== 'title') hud(); SCREENS[screen](); }
 
   function title() {
     view = {};
     Scene.draw(G);
     const b = best();
-    show(`<h2>5分で1棟。<br>手を抜いたツケは、完成後に返ってくる。</h2>
+    show(`<h2>数分で1棟。<br>手を抜いたツケは、完成後に返ってくる。</h2>
       ${gen('現場監督のゲンだ。どの土地に建てる？　地面の下は、掘るまでだれにもわからんぞ。')}
       <div class="opts">${L.JOBS.map((j) => `<button type="button" class="opt job" data-job="${j.id}"><b>${j.name}</b><i>${j.level}</i><strong>${j.client}「${j.wish}」</strong><span>${j.rule}</span>${b[j.id] ? `<span><em>最高評価 ${b[j.id].rank}　${yen(b[j.id].total)}</em></span>` : ''}</button>`).join('')}</div>
       <p class="dim">金額や日数はゲーム用に単純にしています。</p>`,
@@ -89,7 +89,7 @@
     Scene.draw(G);
     show(`<h2>何階建てにする？</h2>${gen(PLAN[G.floorsPlan], G.floorsPlan >= 7 ? 'worry' : 'ok')}
       <div class="plan" role="group" aria-label="階数">${[5, 6, 7, 8].map((n) => `<button type="button" class="opt" data-n="${n}" aria-pressed="${n === G.floorsPlan}"><b>${n}階</b></button>`).join('')}</div>
-      <p>1階ふえるごとに、およそ1,600万円のもうけと 6日の工期が増えます。高いほど、地震で下の階にかかる力も大きくなります。</p>
+      <p>1階ふえるごとに、およそ1,600万円のもうけと 7日の工期が増えます。高いほど、地震で下の階にかかる力も大きくなります。</p>
       <button type="button" class="go" id="next">${G.floorsPlan}階建てに決める</button>`,
       { '[data-n]': (e) => { Sound.tap(); G.floorsPlan = +e.dataset.n; plan(); panel.querySelector(`[data-n="${G.floorsPlan}"]`).focus(); }, '#next': () => { Sound.ok(); G.order = L.defaultOrder(G); go('order'); } });
   }
@@ -144,7 +144,7 @@
 
   function frame(fresh) {
     const n = G.floors.length, last = G.floors[n - 1], over = G.spent - L.job(G).budget;
-    if (n >= G.floorsPlan) { Scene.draw(G, { fresh, rain: fresh && last.rain }); return later(fresh ? 1100 : 0, () => go('check')); }
+    if (n >= G.floorsPlan) { Scene.draw(G, { fresh, rain: fresh && last.rain }); return later(fresh ? 1100 : 0, () => { if (!G.net) L.planRooms(G); go('water'); }); }
     Scene.draw(G, { fresh, rain: fresh && last.rain });
     const e = L.dueEvent(G);
     if (e) return later(fresh ? 900 : 0, () => ask(e.id, () => { e.done = true; frame(); }));
@@ -176,6 +176,48 @@
     ready();
   }
 
+  // 水道（water）と配線（wire）。同じ画面を使い回す
+  function pipes(k) {
+    const water = k === 'water', goal = L.goals(G, k).length, left = L.missing(G, k).length, q = L.inspect(G), n = G.net[k].length;
+    Scene.draw(G, { onPipe: lay });
+    const bad = water ? [[q.beds.length, '寝室を通る', '夜の音で苦情'], [q.long.length, '横に長い', '詰まりやすい']] : [[q.cross.length, '水の管と並ぶ', '漏電のもと']];
+    const text = left === goal || n === 1 ? (water ? '<b>しずく</b>の印がある水まわりへ、水の管をつなげ。寝室を通すと夜うるさい。横に3マス続けると詰まりやすいぞ。' : '今度は電気だ。<b>いなずま</b>の印がある居間へつなげ。水の管と交差するのはいいが、並べて走らせると漏電するぞ。') : null;
+    show(`<h2>${water ? '水道の管をつなぐ' : '電気の線をつなぐ'}</h2>
+      ${text ? gen(text) : ''}
+      <div class="tally"><b>${goal - left} / ${goal}か所</b><span>${n}マス・${yen(L.netCost(G, k))}・${L.netDays(G, k)}日</span></div>
+      ${text ? '' : `<div class="warns">${bad.map(([v, a, b]) => `<span class="${v ? 'on' : ''}"><b>${a} ${v}か所</b>${v ? b : '問題なし'}</span>`).join('')}</div>`}
+      <p class="dim">部屋を押すと、そこまでつながります。つながった所から指でなぞると、好きな道にできます。</p>
+      <div class="tools"><button type="button" class="sub" id="back" ${G.undo[k].length ? '' : 'disabled'}>1つ戻す</button><button type="button" class="sub" id="clear" ${n > 1 ? '' : 'disabled'}>全部消す</button><button type="button" class="sub" id="auto" ${left ? '' : 'disabled'}>まかせる</button></div>
+      <button type="button" class="go" id="next" ${left ? 'disabled' : ''}>${left ? `あと${left}か所つなぐ` : water ? 'この管で工事する' : 'この線で工事する'}</button>`,
+      { '#back': () => { G.net[k].length = G.undo[k].pop(); Sound.tap(); pipes(k); }, '#clear': () => { G.net[k].length = 1; G.undo[k] = []; Sound.tap(); pipes(k); },
+        '#auto': () => { G.undo[k].push(n); L.autoRoute(G, k); Sound.ok(); say('残りを最短でつなぎました'); pipes(k); },
+        '#next': () => { change(() => L.install(G, k)); Sound.ok(); go(water ? 'wire' : 'fitout'); } });
+    // 押す・なぞるの両方がここに来る。つながったら true
+    function lay(how, c, from, first) {
+      const len = G.net[k].length;
+      if (how === 'trace' && (!L.has(G, k, from) || L.has(G, k, c))) return false;
+      const was = L.missing(G, k).length;
+      if (how === 'trace' && [1, 6].includes(Math.abs(c - from)) && (Math.abs(c - from) === 6 || Math.floor(c / 6) === Math.floor(from / 6))) G.net[k].push({ c, p: from }); else L.connect(G, k, c);
+      if (G.net[k].length === len) return false;
+      if (how === 'tap' || first) G.undo[k].push(len);
+      if (L.missing(G, k).length < was) Sound.ok(); else Sound.tap();
+      pipes(k); return true;
+    }
+  }
+
+  // 壁をふさぐ前に、設備のツケへ備える
+  function fitout() {
+    Scene.draw(G);
+    const q = L.inspect(G), item = (k, name, note) => `<button type="button" class="opt" role="checkbox" aria-checked="${G.fit[k]}" data-k="${k}"><b>${G.fit[k] ? '✓ ' : ''}${name}（${yen(L.fitCost(G, k))}）</b><span>${note}</span></button>`;
+    show(`<h2>壁をふさぐ前に</h2>${gen('壁を閉じたら、管も線も見えなくなる。付けるなら今のうちだ。')}
+      <div class="opts">${item('hatch', '点検口を付ける', '古い管が水漏れしても、壁を壊さずに直せる')}
+      ${item('power', '電気の容量を多めにする', '真夏にみんながエアコンを使っても落ちない')}
+      ${q.beds.length ? item('wrap', `寝室の管${q.beds.length}か所に防音材を巻く`, '夜の排水音を防ぐ') : ''}</div>
+      <button type="button" class="go" id="next">壁をふさぐ</button>`,
+      { '[data-k]': (b) => { const k = b.dataset.k; G.fit[k] = !G.fit[k]; Sound.tap(); fitout(); panel.querySelector(`[data-k="${k}"]`).focus(); },
+        '#next': () => { change(() => L.finishWalls(G)); Sound.pour(); go('check'); } });
+  }
+
   function check() {
     const w = L.rainFloors(G), s = L.shortPiles(G), thin = G.floors.some((f) => f.thin);
     // 選んだ手直しを反映した、震度ごとの被害予想
@@ -202,12 +244,17 @@
     potgood: () => ['2年目　土器が人気者に', '届け出た土器が、玄関ホールに飾られた。見学の人まで来ている。', 'happy'],
     potbad: () => ['2年目　土器がニュースに', '埋め戻した土器のことを、だれかが話したらしい。朝から電話が鳴りやまない。', 'shock'],
     leak: (s) => ['3年目　雨漏り', `${s.floors.map((i) => i + 1 + '階').join('、')}から「天井がぬれている」と連絡だ。あの雨の日を覚えてるか？`, 'worry'],
+    noise: (s) => ['4年目　夜の配管', s.cells.length ? '「夜になると、壁の中でゴボゴボ鳴るんです」……寝室に通した管だな。' : '「流しの水が引かない」と連絡だ。横に長い管が詰まったな。', 'worry'],
+    trip: () => ['6年目　真夏の停電', '全員がエアコンをつけた夜、建物じゅうの明かりが落ちた。電気の容量をけちったツケだ。', 'shock'],
+    short: () => ['8年目　漏電', '水の管についた水滴が、並んだ電気の線をぬらした。火事にならなかったのが幸いだ。', 'shock'],
+    burst: () => ['10年目　水漏れ', G.fit.hatch ? '管が古くなって漏れたが、点検口のふたを開けて1時間で直った。あれを付けておいてよかったな。' : '壁の中で管が割れた。点検口がないから、壁を壊して探すしかない。', G.fit.hatch ? 'happy' : 'worry'],
     settle: () => ['5年目　ビー玉が転がる', '「床に置いたビー玉が、ひとりでに転がるんです」……届いていない杭が、沈みはじめた。', 'shock'],
   };
   function years() {
     const s = G.future[G.step];
     if (!s) return go('result');
     view.leaks = s.kind === 'leak' ? s.floors : null; view.grades = null; view.deep = s.kind === 'settle';
+    Object.assign(view, { xray: ['noise', 'trip', 'short', 'burst'].includes(s.kind), dark: s.kind === 'trip', noisy: s.kind === 'noise' ? s.cells : null, clogs: s.clogs || null, spark: s.kind === 'short' ? s.cells : null, burst: s.kind === 'burst' ? s.cells : null });
     if (s.kind === 'settle') view.tilt = s.tilt;
     if (s.kind === 'quake') {
       banner(`${s.year}年目　${s.name}`, true);
@@ -218,7 +265,7 @@
     }
     banner(`${s.year}年目`);
     Scene.draw(G, { rain: s.kind === 'leak', view });
-    if (s.kind === 'leak') Sound.rain(); else if (s.kind === 'settle' || s.kind === 'potbad') Sound.bad(); else Sound.ok();
+    if (s.kind === 'leak') Sound.rain(); else if (['settle', 'potbad', 'noise', 'trip', 'short'].includes(s.kind) || (s.kind === 'burst' && !G.fit.hatch)) Sound.bad(); else Sound.ok();
     told(s);
   }
   function told(s) {
@@ -266,7 +313,7 @@
   label();
   // 公開ページが更新されても、遊んでいる途中の状態を引き継ぐ
   const hot = window.claude && window.claude.hot;
-  const boot = (d) => { if (d && d.G && d.G.screen && d.G.screen !== 'title') { G = d.G; view = d.view || {}; picked = d.picked || null; go(G.screen); } else home(); };
+  const boot = (d) => { if (d && d.G && d.G.screen && d.G.screen !== 'title') { G = d.G; G.fit = G.fit || { hatch: false, wrap: false, power: false }; view = d.view || {}; picked = d.picked || null; go(G.screen); } else home(); };
   if (hot && hot.snapshot) hot.snapshot(() => ({ G, view, picked }));
   if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
 }

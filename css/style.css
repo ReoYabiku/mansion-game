@@ -103,6 +103,11 @@ body.title #logo{display:block}
 .debt{border-left:0;background:var(--board2);border-radius:10px;padding:10px 14px;display:grid;gap:2px}
 .debt b{font-weight:900}.debt em{font-style:normal;color:var(--pink);font-weight:700}.debt em.good{color:var(--yel)}
 .week button:disabled{opacity:.45;cursor:not-allowed}#when b{color:var(--yel)}.big{font-size:24px;line-height:1.2}.bill .sub2{border-top:1px solid #22201c;padding-top:5px;font-weight:900}
+.tally{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.tally b{font-size:22px;font-weight:900;color:var(--yel);white-space:nowrap}.tally span{font-size:15px}
+.warns{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}.warns span{display:grid;padding:6px 10px;border-radius:8px;background:var(--board2);font-size:13px;color:var(--dim)}.warns b{font-size:15px;color:var(--chalk)}.warns .on{background:var(--pink);color:var(--ink)}.warns .on b{color:var(--ink)}
+.tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.tools .sub{padding:0 4px;font-size:15px}.sub:disabled{opacity:.4;cursor:default}
+body.cut #scene{touch-action:none}.cell{cursor:pointer}.cell:focus{outline:none}.cell:focus-visible{stroke:#d9382a;stroke-width:3}
+@media(hover:hover){.cell:hover{fill:#fff5}}
 .two2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 
 /* 絵の動き */
@@ -119,6 +124,8 @@ body.title #logo{display:block}
   #hud{padding:7px 12px;gap:4px 12px;flex-wrap:wrap}
   .meter{flex:1 1 0;width:auto}.meter b{font-size:16px}
   #steps{order:5;margin:0;width:100%;justify-content:space-between;font-size:13px}#steps li{padding:1px 10px}
+  #floats{top:40%}
+  body.cut main{grid-template-rows:minmax(0,50%) minmax(0,1fr)}body.cut #panel{gap:8px}body.cut .dim{font-size:13px;line-height:1.4}
   #logo{font-size:clamp(28px,8.4vw,44px)}
   #panel{gap:11px}.stamp{width:66px;height:66px;font-size:27px;top:-30px}.stamp.two{font-size:20px}.types .opt{padding:8px 6px}.types .opt span{font-size:13px}.gen{grid-template-columns:50px minmax(0,1fr)}.gen svg{width:50px;height:50px}.week button{min-height:74px;padding:4px 0}.week svg{height:24px}#panel h2{font-size:22px}
 }

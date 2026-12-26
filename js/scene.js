@@ -150,6 +150,48 @@
     return `<g id="house" transform="rotate(${tilt})">${s}</g>`;
   }
 
+  // ---- 壁を外した断面。水道と配線の工程と、設備のツケの場面で使う ----
+  const CX = (c) => -HALF + 30 + (c % 6) * 60, CY = (c) => -(Math.floor(c / 6) * H + H / 2);
+  const ROOM_NAME = { bed: '寝室', wet: '水まわり', live: '居間', shop: '店' };
+  const ROOM = {
+    bed: (x, y) => R(x, y, 60, H, '#b9c8e6') + R(x + 8, y + 5, 14, 12, '#3f4f7d') + `<circle cx="${x + 17}" cy="${y + 9}" r="2.6" fill="#ffe9a8"/>` + R(x + 22, y + 21, 33, 10, '#7a4b8c', 'rx="3"') + R(x + 45, y + 17, 9, 7, '#fff', 'rx="2"') + R(x + 53, y + 13, 4, 19, '#6b4226'),
+    wet: (x, y) => R(x, y, 60, H, '#e4f3f1') + `<path d="M${x} ${y + 12}h60M${x} ${y + 23}h60M${x + 15} ${y}v36M${x + 30} ${y}v36M${x + 45} ${y}v36" stroke="#c0dedb" stroke-width="1"/>` + P(`M${x + 5} ${y + 20}h28v5q0 7-7 7h-14q-7 0-7-7z`, '#fff', 'stroke="#8fb5b3" stroke-width="1.5"') + P(`M${x + 44} ${y + 20}h12q0 7-5 8v4h-5z`, '#fff', 'stroke="#8fb5b3" stroke-width="1.5"') + R(x + 51, y + 11, 6, 10, '#fff', 'stroke="#8fb5b3" stroke-width="1.5"'),
+    live: (x, y) => R(x, y, 60, H, '#f7dda6') + P(`M${x + 6} ${y + 32}v-13q0-3 4-3h22q4 0 4 3v13z`, '#c4694b') + R(x + 9, y + 24, 24, 8, '#dd8a6a', 'rx="2"') + R(x + 49, y + 13, 2, 19, '#6b4226') + P(`M${x + 44} ${y + 14}l3-8h6l3 8z`, '#fff8dc'),
+    shop: (x, y) => R(x, y, 60, H, '#f4c9a3') + R(x + 5, y + 15, 50, 3, '#8a5a2f') + R(x + 5, y + 27, 50, 5, '#8a5a2f') + [0, 1, 2, 3, 4].map((k) => R(x + 8 + k * 10, y + 8, 6, 7, CLOTH[k]) + R(x + 8 + k * 10, y + 20, 6, 7, CLOTH[(k + 2) % 5])).join(''),
+  };
+  function interior(G, opt) {
+    const v = opt.view || {}, step = G.screen, n = G.floors.length;
+    let s = '';
+    G.rooms.forEach((r, c) => { s += ROOM[r](CX(c) - 30, CY(c) - H / 2); });
+    for (let i = 0; i <= n; i++) s += R(-HALF - 6, -i * H - 2.5, HALF * 2 + 12, 5, '#8f8a7e');
+    s += R(-HALF - 6, -n * H, 7, n * H, '#8f8a7e') + R(HALF - 1, -n * H, 7, n * H, '#8f8a7e') + R(-2, -n * H, 4, n * H, '#a5a094');
+    const D = { water: [-6, 5], wire: [9, -7] };
+    const line = (k) => {
+      const [dx, dy] = D[k];
+      const d = G.net[k].map((x) => (x.p < 0 ? `M${CX(x.c) + dx} 34V${CY(x.c) + dy}` : `M${CX(x.p) + dx} ${CY(x.p) + dy}L${CX(x.c) + dx} ${CY(x.c) + dy}`)).join('');
+      return k === 'water' ? `<path d="${d}" stroke="#123f63" stroke-width="9" fill="none" stroke-linecap="round"/><path d="${d}" stroke="#46a5e0" stroke-width="5.5" fill="none" stroke-linecap="round"/><path d="${d}" stroke="#bfe4fa" stroke-width="1.6" fill="none" stroke-linecap="round"/>`
+        : `<path d="${d}" stroke="#22201c" stroke-width="6.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" stroke="#ffd02e" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+    };
+    if (v.dark) s += R(-HALF, -n * H, HALF * 2, n * H, '#101426', 'opacity=".68"');
+    s += `<g ${step === 'wire' ? 'opacity=".6"' : ''}>${line('water')}</g>` + (step === 'water' ? '' : line('wire'));
+    const q = Logic.inspect(G), tag = (c, t, col, dx = 0) => R(CX(c) - 13 + dx, CY(c) - 17, 26, 15, col, 'rx="4" stroke="#fff" stroke-width="1.5"') + T(CX(c) + dx, CY(c) - 5, t, 11.5, '#fff');
+    if (step === 'water') { q.beds.forEach((c) => { s += tag(c, '音', '#d9382a', 14); }); q.long.forEach((c) => { s += tag(c, '横', '#b35a00', -14); }); }
+    if (step === 'wire') q.cross.forEach((c) => { s += tag(c, '危', '#d9382a', -12); });
+    if (step === 'fitout' && G.fit.wrap) q.beds.forEach((c) => { s += R(CX(c) - 13, CY(c) - 4, 14, 18, '#e9e2cf', 'rx="4" stroke="#8f8a7e" stroke-width="1.5"'); });
+    if (step === 'fitout' && G.fit.hatch) G.net.water.forEach((x) => { s += R(CX(x.c) - 14, CY(x.c) - 3, 16, 16, 'none', 'stroke="#fff" stroke-width="2.5" stroke-dasharray="3 2"'); });
+    if (step === 'water' || step === 'wire') Logic.goals(G, step).forEach((c) => {
+      const ok = Logic.has(G, step, c), x = CX(c) + (step === 'water' ? 19 : -19), y = CY(c) - 6;
+      s += `<circle cx="${x}" cy="${y}" r="8.5" fill="${ok ? '#1f7a4d' : '#fff'}" stroke="${ok ? '#fff' : '#d9382a'}" stroke-width="2.4"/>`
+        + (ok ? `<path d="M${x - 4} ${y}l3 3.4l5-6" stroke="#fff" stroke-width="2.4" fill="none"/>` : step === 'water' ? P(`M${x} ${y - 5.5}q8 9.5 0 10.5q-8-1 0-10.5`, '#2f86c9') : P(`M${x + 1.5} ${y - 6}l-5 7h3.4l-1.4 5l5-7h-3.4z`, '#d79a00'));
+    });
+    (v.noisy || []).forEach((c) => { s += T(CX(c) + 13, CY(c) - 3, 'ゴボッ', 12, '#d9382a', 'stroke="#fff" stroke-width="3" paint-order="stroke"') + person(CX(c) + 16, CY(c) + 15, c); });
+    (v.clogs || []).forEach((c) => { s += P(`M${CX(c) - 18} ${CY(c) + 14}q12-12 28 0z`, '#6d5a3a') + T(CX(c), CY(c) - 6, '詰まり', 12, '#d9382a', 'stroke="#fff" stroke-width="3" paint-order="stroke"'); });
+    (v.burst || []).forEach((c) => { const x = CX(c) - 6, y = CY(c) + 5; s += P(`M${x} ${y}q-24-20-26 11q10-14 26-11q22-24 30 11q-12-16-30-11`, '#46a5e0', 'stroke="#123f63" stroke-width="1.5"') + P(`M${x - 24} ${CY(c) + 15}q28-9 60 0v2h-60z`, '#46a5e0'); });
+    (v.spark || []).forEach((c) => { const x = CX(c), y = CY(c); s += P(`M${x} ${y - 20}l5 12l13-5l-7 12l11 8l-14 0l-3 12l-7-11l-13 5l6-12l-11-8l14-1z`, '#ffd02e', 'stroke="#d9382a" stroke-width="2.5" stroke-linejoin="round"'); });
+    if (step === 'water' || step === 'wire') G.rooms.forEach((r, c) => { s += `<rect class="cell" data-cell="${c}" x="${CX(c) - 30}" y="${CY(c) - H / 2}" width="60" height="${H}" fill="transparent" tabindex="0" role="button" aria-label="${Math.floor(c / 6) + 1}階の左から${c % 6 + 1}番目、${ROOM_NAME[r]}${Logic.has(G, step, c) ? '、つながっている' : ''}"/>`; });
+    return `<g transform="rotate(${v.tilt || 0})">${s}</g>`;
+  }
+
   function crane(G) {
     if (G.screen !== 'frame' && G.screen !== 'check') return '';
     const top = -(G.floors.length * H + 104);
@@ -183,10 +225,10 @@
   // カメラ：場面ごとに見る範囲を変える
   let cam = null, camGoal = null, camT = 0;
   function look(G, deep) {
-    const n = Math.max(G.floors.length, 2);
+    const n = Math.max(G.floors.length, 2), cut = [-196, -(n * H + 12), 392, n * H + 54];
     const low = [-238, -92, 476, 372];
     const v = { title: [-240, -400, 480, 480], survey: low, plan: low, order: low, drive: [-238, -122, 476, 402],
-      frame: [-246, -(n * H + 160), 530, n * H + 196], check: [-246, -(n * H + 160), 530, n * H + 230] }[G.screen] || [-236, -(n * H + 84), 472, n * H + 84 + (deep ? 285 : 130)];
+      frame: [-246, -(n * H + 160), 530, n * H + 196], water: cut, wire: cut, fitout: cut, check: [-246, -(n * H + 160), 530, n * H + 230] }[G.screen] || [-236, -(n * H + 84), 472, n * H + 84 + (deep ? 285 : 130)];
     if (!cam || calm.matches) { cam = camGoal = v; svg.setAttribute('viewBox', v.join(' ')); return; }
     if (v.join() === camGoal.join()) return;
     camGoal = v; const from = cam.slice(), t0 = performance.now(), id = ++camT;
@@ -215,13 +257,33 @@
     } else {
       s += piles(G);
       if (G.screen === 'drive') X.forEach((x, i) => { if (i > G.pileIdx) s += T(x, -14, NAMES[i], 18, '#22201c'); });
-      else s += R(-HALF - 12, 0, HALF * 2 + 24, 13, '#cfcabd') + R(-HALF - 12, 9, HALF * 2 + 24, 4, '#a5a094') + crane(G) + building(G, Object.assign({ fresh: opt.fresh }, opt.view));
+      else s += R(-HALF - 12, 0, HALF * 2 + 24, 13, '#cfcabd') + R(-HALF - 12, 9, HALF * 2 + 24, 4, '#a5a094') + crane(G) + (['water', 'wire', 'fitout'].includes(G.screen) || (opt.view && opt.view.xray) ? interior(G, opt) : building(G, Object.assign({ fresh: opt.fresh }, opt.view)));
     }
     $('works').innerHTML = s;
     if (opt.onDrill) $('works').querySelectorAll('[data-spot]').forEach((e) => e.addEventListener('click', () => opt.onDrill(+e.dataset.spot)));
+    onPipe = opt.onPipe || null;
     rain(!!opt.rain);
     look(G, opt.view && opt.view.deep);
   }
+
+  // 管を引く操作。押すとそのマスまで、つながった所からなぞるとその道どおりにのびる
+  let onPipe = null, trace = null;
+  const cellAt = (e) => { const t = document.elementFromPoint(e.clientX, e.clientY), c = t && t.closest && t.closest('[data-cell]'); return c ? +c.dataset.cell : -1; };
+  svg.addEventListener('pointerdown', (e) => { if (!onPipe || trace) return; const c = cellAt(e); if (c < 0) return; trace = { id: e.pointerId, start: c, last: c, moved: false }; svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener('pointermove', (e) => {
+    if (!onPipe || !trace || e.pointerId !== trace.id) return;
+    const c = cellAt(e); if (c < 0 || c === trace.last) return;
+    if (onPipe('trace', c, trace.last, !trace.moved)) trace.moved = true;
+    trace.last = c;
+  });
+  svg.addEventListener('pointerup', (e) => { if (trace && onPipe && e.pointerId === trace.id && !trace.moved && cellAt(e) === trace.start) onPipe('tap', trace.start); trace = null; });
+  svg.addEventListener('pointercancel', () => { trace = null; });
+  svg.addEventListener('keydown', (e) => {
+    const t = e.target.closest('[data-cell]'); if (!t || !onPipe) return;
+    const c = +t.dataset.cell, to = { ArrowUp: c + 6, ArrowDown: c - 6, ArrowLeft: c % 6 ? c - 1 : c, ArrowRight: c % 6 < 5 ? c + 1 : c }[e.key];
+    if (to !== undefined) { e.preventDefault(); const x = svg.querySelector(`[data-cell="${to}"]`); if (x) x.focus(); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPipe('tap', c); const x = svg.querySelector(`[data-cell="${c}"]`); if (x) x.focus(); }
+  });
 
   // ---- 地震：階ごとの「危なさ」に応じて、階をせん断変形させる ----
   function quake(G, step, tilt, done) {

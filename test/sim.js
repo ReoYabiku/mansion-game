@@ -7,6 +7,8 @@ const S = {
   全部標準: { holes: [1, 4], n: 6, q: .6, splice: 1, good: 1, type: () => 'std', rain: 40, fix: 0, damper: 0 },
   全穴調査: { holes: [0, 1, 2, 3, 4, 5], n: 6, q: .5, splice: 1, good: 1, type: (i, n) => (i < 1 ? 'wall' : i >= n - 2 ? 'open' : 'std'), rain: 40, fix: 1, damper: 0 },
   調査なし: { holes: [], n: 6, q: .7, splice: 1, good: 1, type: (i, n) => (i < 1 ? 'wall' : i >= n - 2 ? 'open' : 'std'), rain: 40, fix: 1, damper: 0 },
+  設備まかせ: { holes: [1, 4], n: 6, q: .7, splice: 1, good: 1, care: 0, fit: { hatch: 0, wrap: 0, power: 0 }, type: (i, n) => (i < 1 ? 'wall' : i >= n - 2 ? 'open' : 'std'), rain: 40, fix: 1, damper: 0 },
+  まかせ全部盛り: { holes: [1, 4], n: 6, q: .7, splice: 1, good: 1, care: 0, type: (i, n) => (i < 1 ? 'wall' : i >= n - 2 ? 'open' : 'std'), rain: 40, fix: 1, damper: 0 },
   八階建て: { holes: [1, 4], n: 8, q: .7, splice: 1, good: 1, type: (i, n) => (i < 2 ? 'wall' : i >= n - 3 ? 'open' : 'std'), rain: 40, fix: 1, damper: 0 },
   八階ダンパー: { holes: [1, 4], n: 8, q: .7, splice: 1, good: 1, type: (i, n) => (i < 2 ? 'wall' : i >= n - 3 ? 'open' : 'std'), rain: 40, fix: 1, damper: 1 },
   五階: { holes: [1, 4], n: 5, q: .7, splice: 1, good: 1, type: (i, n) => (i < 1 ? 'wall' : i >= n - 2 ? 'open' : 'std'), rain: 40, fix: 1, damper: 0 },
@@ -30,6 +32,10 @@ function play(jobId, seed, s) {
     let d = G.forecast.findIndex((x) => x <= s.rain); if (d < 0) d = G.forecast.indexOf(Math.min(...G.forecast));
     L.pour(G, s.type(G.floors.length, s.n), d);
   }
+  // 水道と配線：care が大きいほど、寝室や重なりを避けて遠回りする
+  L.planRooms(G);
+  for (const k of ['water', 'wire']) { L.autoRoute(G, k, s.care ?? (s.good ? 2 : 0)); L.install(G, k); }
+  G.fit = s.fit || { hatch: !!s.good, wrap: !!s.good, power: !!s.good }; L.finishWalls(G);
   G.repairs = { leak: !!s.fix && L.rainFloors(G) > 0, damper: !!s.damper, inject: false };
   L.handover(G);
   return [L.settle(G), G];

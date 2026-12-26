@@ -20,11 +20,14 @@ const { chromium } = require('playwright'), path = require('path');
       await p.click('#next');
       const seen = new Set(), t0 = Date.now(); let floor = 0;
       while (Date.now() - t0 < 75000) {
-        const s = await p.evaluate(() => document.getElementById('panel').inert ? { h: document.querySelector('#panel h2')?.textContent } : ({ again: !!document.querySelector('#again'), day: !!document.querySelector('[data-d]'), fix: !!document.querySelector('#fix'), ev: !!document.querySelector('[data-c]'), k: !!document.querySelector('#panel [data-k]'), next: !!document.querySelector('#next'), h: document.querySelector('#panel h2')?.textContent }));
-        const key = s.again ? '9result' : s.k ? '7check' : s.day ? '6frame' + (await p.locator('[data-storey]').count()) : s.fix ? '4short' : s.ev ? '5event' : s.next ? '8' + s.h.slice(0, 12).replace(/\s/g, '') : null;
+        const s = await p.evaluate(() => document.getElementById('panel').inert ? { h: document.querySelector('#panel h2')?.textContent } : ({ again: !!document.querySelector('#again'), day: !!document.querySelector('[data-d]'), fix: !!document.querySelector('#fix'), ev: !!document.querySelector('[data-c]'), k: !!document.querySelector('#panel [data-k]'), net: document.body.classList.contains('cut') ? document.querySelector('#panel h2').textContent.slice(0, 2) : '', next: !!document.querySelector('#next'), h: document.querySelector('#panel h2')?.textContent }));
+        const key = s.again ? '9result' : s.net ? '6' + s.net : s.k && /壁/.test(s.h) ? '6fitout' : s.k ? '7check' : s.day ? '6frame' + (await p.locator('[data-storey]').count()) : s.fix ? '4short' : s.ev ? '5event' : s.next ? '8' + s.h.slice(0, 12).replace(/\s/g, '') : null;
         if (key && !seen.has(key)) { seen.add(key); await p.waitForTimeout(1000); await shot(key); await wide(key); }
         if (s.again) break;
-        if (s.fix) await p.click(bad ? '#skip' : '#fix');
+        if (s.net) { // 最初の3か所は図を押してつなぎ、残りはまかせる
+          if (!bad) for (let i = 0; i < 3; i++) { const c = await p.evaluate((w) => { const m = [...document.querySelectorAll('[data-cell]')].filter((e) => e.getAttribute('aria-label').endsWith(w)); return m.length ? m.at(-1).dataset.cell : null; }, s.net === '水道' ? '水まわり' : '居間'); if (c !== null) await p.locator(`[data-cell="${c}"]`).click(); }
+          if (await p.locator('#auto:enabled').count()) await p.click('#auto'); await shot(key + 'done'); await wide(key); await p.click('#next'); }
+        else if (s.fix) await p.click(bad ? '#skip' : '#fix');
         else if (s.day) { if (await p.locator('[data-d]:enabled').count()) errs.push(name + ' 選ぶ前に打つ日が押せる'); floor = await p.locator('[data-storey]').count(); await p.click(`[data-t=${bad ? 'open' : floor < 1 ? 'wall' : floor > 3 ? 'open' : 'std'}]`); await p.click(`[data-d="${bad ? 0 : await p.evaluate(() => { const v = [...document.querySelectorAll('[data-d] b')].map((x) => parseInt(x.textContent)); return v.indexOf(Math.min(...v)); })}"]`); }
         else if (s.ev) await p.locator(bad ? '[data-c]' : '[data-c="0"]').last().click();
         else if (s.next) await p.click('#next');

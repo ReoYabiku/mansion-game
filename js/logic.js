@@ -10,6 +10,11 @@
     floorDays: 6, rainQuality: 0.8, leakCost: 5, leakFix: 3,
     injectCost: 7, damperCost: 14, damperEffect: 0.8,
     lateCost: 3, interest: 0.5,
+    pipeCost: 1, pipePerDay: 6, longRun: 3,
+    noiseChance: 0.6, noiseCost: 5, clogChance: 0.6, clogCost: 5, wrapCost: 2,
+    powerCost: 4, tripChance: 0.55, tripCost: 9,
+    shortChance: 0.2, shortCost: 12,
+    hatchCost: 4, burstChance: 0.6, burstCost: 11, burstHatchCost: 2,
     minor: 0.8, major: 1.05, collapse: 1.5,
     minorCost: 3, majorCost: 14, collapseCost: 250,
   };
@@ -26,13 +31,13 @@
   const JOBS = [
     { id: 'paddy', name: '元・水田の平地', client: '地主のトメさん', wish: '孫の代まで残る家にして',
       rule: '最後の大地震で無傷なら、お礼 2,000万円', hint: '支持層は深め。となりとの差は小さそう',
-      budget: 262, deadline: 66, land: 2, fee: 85, typical: 43, level: 'はじめての人向け' },
+      budget: 305, deadline: 73, land: 8, fee: 97, typical: 43, level: 'はじめての人向け' },
     { id: 'hill', name: '丘の造成地', client: '画家のカケルさん', wish: 'とにかく眺めがほしい',
       rule: '大開口の階は、売値がさらに 400万円アップ', hint: '片側へ向かって、どんどん深くなる',
-      budget: 230, deadline: 66, land: 0, fee: 60, typical: 35, level: 'ふつう' },
+      budget: 273, deadline: 73, land: 6, fee: 72, typical: 35, level: 'ふつう' },
     { id: 'delta', name: '川沿いの三角州', client: '商店会長のゴロウさん', wish: '祭りの日までに間に合わせて',
       rule: '工期より早く終わると、1日につき 200万円', hint: '昔の川が埋まっている。深さはでこぼこ',
-      budget: 235, deadline: 68, land: 0, fee: 60, typical: 34, level: 'むずかしい' },
+      budget: 278, deadline: 75, land: 6, fee: 80, typical: 34, level: 'むずかしい' },
   ];
   const job = (G) => JOBS.find((j) => j.id === G.job);
 
@@ -68,7 +73,7 @@
   function newGame(jobId, seed) {
     const G = { job: jobId, seed: seed | 0, screen: 'survey', spent: 0, day: 0, holes: [], floorsPlan: 6,
       order: null, piles: [], pileIdx: 0, floors: [], events: [], event: null, flags: {}, forecast: null,
-      repairs: { leak: false, damper: false, inject: false }, future: null, step: 0 };
+      repairs: { leak: false, damper: false, inject: false }, rooms: null, net: null, undo: null, fit: { hatch: false, wrap: false, power: false }, future: null, step: 0 };
     G.depth = makeDepths(G);
     G.pileEvent = { at: 1 + Math.floor(rnd(G) * 4), id: pick(G, ['pot', 'rock']), done: false };
     const a = FRAME_EVENTS.slice();
@@ -130,6 +135,76 @@
     G.floors.push(f);
     return { rain, level };
   }
+
+  // ---- 水道と配線 ----
+  // 1階につき2戸、1戸は 寝室・水まわり・居間 の3マス。並びは階ごとに少しずつ違う。
+  // マスの番号は 階×6＋列。配管は [{c: マス, p: つながる元}] の順で覚える（元が -1 なら引き込み口）
+  const PERMS = [['bed', 'wet', 'live'], ['bed', 'live', 'wet'], ['wet', 'bed', 'live'], ['wet', 'live', 'bed'], ['live', 'bed', 'wet'], ['live', 'wet', 'bed']];
+  function planRooms(G) {
+    const base = [pick(G, PERMS), pick(G, PERMS)];
+    G.rooms = G.floors.flatMap((f, i) => base.flatMap((b) => {
+      const p = i && rnd(G) < 0.45 ? pick(G, PERMS) : b;
+      return i === 0 && f.type === 'open' ? p.map((r) => (r === 'bed' ? 'shop' : r)) : p; // 1階が店舗なら寝室はない
+    }));
+    const first = [0, 1, 2, 3, 4, 5];
+    const w = pick(G, first.filter((c) => G.rooms[c] !== 'bed'));
+    const e = pick(G, first.filter((c) => c !== w && G.rooms[c] !== 'wet'));
+    G.net = { water: [{ c: w, p: -1 }], wire: [{ c: e, p: -1 }] };
+    G.undo = { water: [], wire: [] };
+  }
+  const GOAL = { water: 'wet', wire: 'live' };
+  const goals = (G, k) => G.rooms.map((r, c) => (r === GOAL[k] ? c : -1)).filter((c) => c >= 0);
+  const has = (G, k, c) => G.net[k].some((x) => x.c === c);
+  const missing = (G, k) => goals(G, k).filter((c) => !has(G, k, c));
+  function around(G, c) {
+    const a = [], col = c % 6;
+    if (c + 6 < G.rooms.length) a.push(c + 6);
+    if (c >= 6) a.push(c - 6);
+    if (col > 0) a.push(c - 1);
+    if (col < 5) a.push(c + 1);
+    return a;
+  }
+  // いまの配管から targets のどれかへ、いちばん軽い道をのばす。weight(マス) がその道の重さ
+  function extend(G, k, targets, weight) {
+    const dist = {}, from = {}, open = [];
+    G.net[k].forEach((x) => { dist[x.c] = 0; from[x.c] = null; open.push(x.c); });
+    while (open.length) {
+      open.sort((a, b) => dist[a] - dist[b]);
+      const c = open.shift();
+      if (targets.includes(c)) {
+        const path = [];
+        for (let x = c; from[x] !== null; x = from[x]) path.push({ c: x, p: from[x] });
+        G.net[k].push(...path.reverse());
+        return path.length;
+      }
+      for (const n of around(G, c)) {
+        const d = dist[c] + weight(n, c) + (Math.abs(n - c) === 1 ? 0.02 : 0);
+        if (dist[n] === undefined || d < dist[n] - 1e-9) { dist[n] = d; from[n] = c; if (!open.includes(n)) open.push(n); }
+      }
+    }
+    return 0;
+  }
+  // 水の管と電気の線が、同じ2マスの間を並んで走っているか（交差するだけなら問題ない）
+  const along = (G, k, a, b) => G.net[k].some((x) => (x.c === a && x.p === b) || (x.c === b && x.p === a));
+  const penalty = (G, k, n, c, v) => (k === 'water' ? (G.rooms[n] === 'bed' ? v : 0) : along(G, 'water', n, c) ? v : 0);
+  // 押したマスまでつなぐ。同じ長さの道なら、寝室と並走を避ける
+  const connect = (G, k, c) => (has(G, k, c) ? 0 : extend(G, k, [c], (n, c2) => 1 + penalty(G, k, n, c2, 0.05)));
+  // 残りを自動でつなぐ。care = 0 なら最短だけを考える（ゲンさんにまかせた場合）
+  function autoRoute(G, k, care = 0) {
+    for (let m = missing(G, k); m.length; m = missing(G, k)) extend(G, k, m, (n, c) => 1 + penalty(G, k, n, c, care));
+  }
+  function inspect(G) {
+    const beds = G.net.water.filter((x) => G.rooms[x.c] === 'bed').map((x) => x.c);
+    const cross = G.net.wire.filter((x) => x.p >= 0 && along(G, 'water', x.c, x.p)).map((x) => x.c);
+    const run = {}, long = [];
+    G.net.water.forEach((x) => { run[x.c] = x.p >= 0 && Math.abs(x.c - x.p) === 1 ? run[x.p] + 1 : 0; if (run[x.c] === RULE.longRun) long.push(x.c); });
+    return { beds, cross, long };
+  }
+  const netCost = (G, k) => G.net[k].length * RULE.pipeCost;
+  const netDays = (G, k) => Math.ceil(G.net[k].length / RULE.pipePerDay);
+  function install(G, k) { G.spent += netCost(G, k); G.day += netDays(G, k); }
+  const fitCost = (G, k) => (k === 'wrap' ? inspect(G).beds.length * RULE.wrapCost : k === 'power' ? RULE.powerCost : RULE.hatchCost);
+  function finishWalls(G) { for (const k of ['hatch', 'wrap', 'power']) if (G.fit[k]) G.spent += fitCost(G, k); }
 
   // 各階の「揺れの力 ÷ 耐える力」。1 を超えるほど危ない
   function seismic(G, S, floorsIn) {
@@ -237,6 +312,20 @@
       G.future.push({ kind: 'quake', year: q.year, name: q.name, S: q.S, ratios: res.map((x) => x.r), grades: g, collapsed, debts });
       if (collapsed >= 0) break;
     }
+    if (G.net) pipeTroubles(G);
+    const fallen = G.future.find((s) => s.collapsed >= 0);
+    G.future = G.future.filter((s) => !fallen || s.year <= fallen.year).sort((a, b) => a.year - b.year);
+  }
+  function pipeTroubles(G) {
+    const { beds, cross, long } = inspect(G), at = (c) => `${Math.floor(c / 6) + 1}階`;
+    const noisy = G.fit.wrap ? [] : beds.filter(() => rnd(G) < RULE.noiseChance), clogs = long.filter(() => rnd(G) < RULE.clogChance);
+    if (noisy.length || clogs.length) G.future.push({ kind: 'noise', year: 4, cells: noisy, clogs, debts: [
+      ...noisy.map((c) => ({ cause: `${at(c)}の寝室に水の管を通した`, effect: '夜の排水音で苦情', cost: RULE.noiseCost, tip: '排水の音は夜に目立ちます。寝室を避けるか、防音材を巻くのが基本です。' })),
+      ...clogs.map((c) => ({ cause: `${at(c)}で管を横に長くのばした`, effect: '排水管が詰まる', cost: RULE.clogCost, tip: '排水はゆるい傾きで流します。横に長いほど傾きを取りにくく、詰まりやすくなります。' }))] });
+    if (!G.fit.power && rnd(G) < RULE.tripChance) G.future.push({ kind: 'trip', year: 6, debts: [{ cause: '電気の容量をぎりぎりにした', effect: '真夏の夜に全館停電', cost: RULE.tripCost, tip: '電気の容量は、みんなが同時に使う場面を見こんで決めます。' }] });
+    if (cross.length && rnd(G) < Math.min(0.9, cross.length * RULE.shortChance)) { const c = pick(G, cross); G.future.push({ kind: 'short', year: 8, cells: [c], debts: [{ cause: `${at(c)}で電気の線を水の管と並べた`, effect: '管の水滴で漏電', cost: RULE.shortCost, tip: '電気の線は、水道管やガス管に触れないように離すのが決まりです。' }] }); }
+    const hurt = G.future.some((s) => s.kind === 'quake' && s.year === 7 && s.debts.length);
+    if (rnd(G) < RULE.burstChance + (hurt ? 0.3 : 0)) { const c = pick(G, G.net.water).c; G.future.push({ kind: 'burst', year: 10, cells: [c], debts: [{ cause: G.fit.hatch ? `${at(c)}の管が古くなった（点検口あり）` : `${at(c)}の壁に点検口がなかった`, effect: G.fit.hatch ? 'ふたを開けてすぐ修理' : '壁を壊して水漏れを修理', cost: G.fit.hatch ? RULE.burstHatchCost : RULE.burstCost, tip: '管は建物より先に古くなります。点検口があれば、壁を壊さずに直せます。' }] }); }
   }
 
   // ---- 精算 ----
@@ -284,6 +373,6 @@
   };
 
   root.Logic = { RULE, BIG, TYPES, JOBS, EVENTS, job, rnd, newGame, drill, band, defaultOrder, drivePile, splice, spliceCost, settleChance, settleCost,
-    makeForecast, floorSale, pour, seismic, grade, previewFloor, dueEvent, shortPiles, rainFloors, repairCost, applyRepairs, handover, books, settle, yen };
+    makeForecast, floorSale, pour, seismic, grade, previewFloor, dueEvent, planRooms, goals, has, missing, connect, autoRoute, inspect, netCost, netDays, install, fitCost, finishWalls, shortPiles, rainFloors, repairCost, applyRepairs, handover, books, settle, yen };
   if (typeof module !== 'undefined') module.exports = root.Logic;
 })(typeof window !== 'undefined' ? window : globalThis);
