@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>マンション、揺れます。</title>
-<meta name="claude:search" content="A short Japanese strategy game about building an apartment block. The player surveys the ground, orders piles, picks floor types and pour days, routes water pipes and power lines through the rooms, then watches rain, settling, leaks and earthquakes return the cost of every shortcut over twelve years. Shown as an illustrated cross-section of sky, building and soil layers with a green construction blackboard. A construction management simulation, a few minutes per round.">
+<meta name="claude:search" content="A Japanese game that teaches how a reinforced concrete apartment block is really built. The player is the site supervisor: reads soil boring logs, puts the work in the right order, inspects rebar, concrete, waterproofing, drains and tiles against real standards, then sees twelve years of consequences and a review of mistakes. Illustrated cross-section of a building site beside a green construction blackboard. A first step before studying for the architect exam.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="地盤調査から水道・配線、引き渡しまで、数分で建てるマンション経営ゲーム。手を抜いたツケは、完成後に返ってくる。">
+<meta name="description" content="現場監督になって、鉄筋コンクリート造のマンションを建てるゲーム。実際の工程の順番と、本物の検査基準で遊べます。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Yusei+Magic&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap">
 <link rel="stylesheet" href="css/style.css">
@@ -13,9 +13,10 @@
 <body>
 <div id="app">
   <header id="hud">
-    <div class="meter"><span id="moneyName">予算</span><b id="money">－</b><i><u id="moneyBar"></u></i></div>
+    <div class="meter"><span>もうけ</span><b id="money">－</b><i><u id="moneyBar"></u></i></div>
     <div class="meter"><span>工期</span><b id="days">－</b><i><u id="daysBar"></u></i></div>
-    <ol id="steps"><li>地盤</li><li>杭</li><li>骨組み</li><li>設備</li><li>完成後</li></ol>
+    <ol id="steps"><li>地盤と基礎</li><li>骨組み</li><li>仕上げ</li><li>完成後</li></ol>
+    <button id="noteBtn" type="button">ノート</button>
     <button id="sound" type="button" aria-pressed="true">音 入</button>
   </header>
   <main>
@@ -27,10 +28,12 @@
     </section>
     <section id="board" aria-label="工事黒板"><div id="panel"></div></section>
   </main>
+  <dialog id="note" aria-label="現場ノート"><div id="noteBody"></div><button type="button" class="go" id="noteClose">閉じる</button></dialog>
   <p id="live" class="sr" aria-live="polite"></p>
 </div>
 <script src="js/logic.js"></script>
 <script src="js/sound.js"></script>
+<script src="js/art.js"></script>
 <script src="js/scene.js"></script>
 <script src="js/main.js"></script>
 </body>

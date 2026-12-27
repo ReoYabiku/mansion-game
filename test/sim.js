@@ -1,52 +1,23 @@
-// 作戦ごとに自動で何千回も遊ばせて、バランスを確かめる: node test/sim.js
-const L = require('../js/logic.js');
-const S = {
-  慎重: { holes: [0, 2, 3, 5], n: 6, q: 1, splice: 1, good: 1, type: (i, n) => (i < 2 ? 'wall' : i >= n - 2 ? 'open' : 'std'), rain: 20, fix: 1, damper: 0 },
-  慎重ダンパー: { holes: [1, 4], n: 6, q: 1, splice: 1, good: 1, type: (i, n) => (i < 1 ? 'wall' : i >= n - 2 ? 'open' : 'std'), rain: 20, fix: 1, damper: 1 },
-  バランス: { holes: [1, 4], n: 6, q: .7, splice: 1, good: 1, type: (i, n) => (i < 1 ? 'wall' : i >= n - 2 ? 'open' : 'std'), rain: 40, fix: 1, damper: 0 },
-  全部標準: { holes: [1, 4], n: 6, q: .6, splice: 1, good: 1, type: () => 'std', rain: 40, fix: 0, damper: 0 },
-  全穴調査: { holes: [0, 1, 2, 3, 4, 5], n: 6, q: .5, splice: 1, good: 1, type: (i, n) => (i < 1 ? 'wall' : i >= n - 2 ? 'open' : 'std'), rain: 40, fix: 1, damper: 0 },
-  調査なし: { holes: [], n: 6, q: .7, splice: 1, good: 1, type: (i, n) => (i < 1 ? 'wall' : i >= n - 2 ? 'open' : 'std'), rain: 40, fix: 1, damper: 0 },
-  設備まかせ: { holes: [1, 4], n: 6, q: .7, splice: 1, good: 1, care: 0, fit: { hatch: 0, wrap: 0, power: 0 }, type: (i, n) => (i < 1 ? 'wall' : i >= n - 2 ? 'open' : 'std'), rain: 40, fix: 1, damper: 0 },
-  まかせ全部盛り: { holes: [1, 4], n: 6, q: .7, splice: 1, good: 1, care: 0, type: (i, n) => (i < 1 ? 'wall' : i >= n - 2 ? 'open' : 'std'), rain: 40, fix: 1, damper: 0 },
-  八階建て: { holes: [1, 4], n: 8, q: .7, splice: 1, good: 1, type: (i, n) => (i < 2 ? 'wall' : i >= n - 3 ? 'open' : 'std'), rain: 40, fix: 1, damper: 0 },
-  八階ダンパー: { holes: [1, 4], n: 8, q: .7, splice: 1, good: 1, type: (i, n) => (i < 2 ? 'wall' : i >= n - 3 ? 'open' : 'std'), rain: 40, fix: 1, damper: 1 },
-  五階: { holes: [1, 4], n: 5, q: .7, splice: 1, good: 1, type: (i, n) => (i < 1 ? 'wall' : i >= n - 2 ? 'open' : 'std'), rain: 40, fix: 1, damper: 0 },
-  手抜き: { holes: [], n: 6, q: .4, splice: 0, good: 0, type: () => 'std', rain: 100, fix: 0, damper: 0 },
-  強欲: { holes: [], n: 8, q: .4, splice: 0, good: 0, type: () => 'open', rain: 100, fix: 0, damper: 0 },
-  一階店舗: { holes: [1, 4], n: 6, q: .7, splice: 1, good: 1, type: (i, n) => (i === 0 || i >= n - 2 ? 'open' : 'std'), rain: 40, fix: 1, damper: 1 },
-};
-function play(jobId, seed, s) {
-  const G = L.newGame(jobId, seed);
-  s.holes.forEach((i) => L.drill(G, i));
-  G.floorsPlan = s.n;
-  G.order = G.depth.map((_, i) => { const [a, b] = L.band(G, i); return Math.round(a + (b - a) * s.q); });
-  const ev = (id) => { const c = L.EVENTS[id].choices; (s.good ? c[0] : c.find((x) => x.bad) || c[0]).run(G); };
-  for (; G.pileIdx < 6; G.pileIdx++) {
-    if (G.pileEvent.at === G.pileIdx) ev(G.pileEvent.id);
-    const p = L.drivePile(G); if (p.short && s.splice) L.splice(G);
-  }
-  while (G.floors.length < s.n) {
-    const e = L.dueEvent(G); if (e) { e.done = true; ev(e.id); }
-    L.makeForecast(G);
-    let d = G.forecast.findIndex((x) => x <= s.rain); if (d < 0) d = G.forecast.indexOf(Math.min(...G.forecast));
-    L.pour(G, s.type(G.floors.length, s.n), d);
-  }
-  // 水道と配線：care が大きいほど、寝室や重なりを避けて遠回りする
-  L.planRooms(G);
-  for (const k of ['water', 'wire']) { L.autoRoute(G, k, s.care ?? (s.good ? 2 : 0)); L.install(G, k); }
-  G.fit = s.fit || { hatch: !!s.good, wrap: !!s.good, power: !!s.good }; L.finishWalls(G);
-  G.repairs = { leak: !!s.fix && L.rainFloors(G) > 0, damper: !!s.damper, inject: false };
-  L.handover(G);
+// 作戦ごとに自動で遊ばせて、問題の正しさとバランスを確かめる: node test/sim.js
+const L = require('../js/logic.js'), assert = require('assert');
+// 段取りの正しい順。pair = 同時に進める組
+const SEQ = { ground: [['kakunin'], ['nawa'], ['yamadome'], ['kui'], ['negiri'], ['kuitou'], ['sute'], ['kiso']], proc: [['slime'], ['cage'], ['tremie']], frame: [['sumi'], ['hashira'], ['denkan'], ['kabekata'], ['yukakata'], ['yukahai'], ['kensa'], ['dasetsu']],
+  finish: [['bousui', 'sash'], ['haikan', 'tile'], ['dannetsu', 'ashiba'], ['lgs'], ['board'], ['cross'], ['eisei'], ['kanryo'], ['watashi']] };
+function play(seed, s) {
+  const G = L.newGame(s.mode || 'pro', seed), r = () => Math.random();
+  while (G.logIdx < 3) { const g = G.logs[G.logIdx]; assert(new Set(g.opts).size === 3 && g.opts.includes(g.deep)); g.soil.forEach(([, n], i) => { if (i >= g.deep) assert(n === 50); }); L.answerLog(G, r() < s.skill ? g.deep : g.opts.find((x) => x !== g.deep)); G.logIdx++; }
+  const batch = (k) => { L.makeBatch(G, k); const bad = G.batch.items.filter((x) => !x.ok).length; assert(bad >= 1 && bad < G.batch.items.length, k + ' 不合格の数 ' + bad); while (G.batch.i < G.batch.items.length) { const x = G.batch.items[G.batch.i]; L.judge(G, s.blind ? true : r() < s.skill ? x.ok : !x.ok); } L.closeBatch(G); };
+  const act = { piles() { while (G.pileIdx < 4) { const p = G.piles[G.pileIdx]; if (!s.blind && r() < s.skill) while (p.now < p.real) L.dig(G); L.stopPile(G); } }, proc() { run('proc'); }, rebar() { batch('rebar'); }, trucks() { batch('trucks'); G.floors = 1; }, roof() { batch('roof'); }, drain() { batch('drain'); },
+    forecast() { L.makeForecast(G); L.pourOn(G, s.blind ? 0 : G.forecast.findIndex((x) => x < 50)); }, tiles() { L.makeTiles(G); G.tiles.heard = [...Array(28).keys()]; G.tiles.mark = s.blind ? [] : r() < s.skill ? G.tiles.bad.slice() : G.tiles.bad.slice(1); L.closeTiles(G); } };
+  const run = (ph) => { for (const p of SEQ[ph]) { const list = s.single ? p.map((x) => [x]) : [p]; for (const q of list) { if (r() > s.skill) { const w = L.left(G, ph).find((k) => !L.plan(G, [k]).ok); if (w) L.carry(G, [w]); } const x = L.carry(G, q); assert(x.ok, q + ' ' + x.why); while (G.queue.length) act[G.queue.shift()](); } } assert(!L.left(G, ph).length); };
+  run('ground'); run('frame');
+  L.makeStrip(G); G.strip.pick = L.STRIP.filter((x) => (s.blind ? true : r() < s.skill ? x.ok(G.strip.strength) : !x.ok(G.strip.strength))).map((x) => x.id); L.doStrip(G);
+  G.day += 56; batch('hot'); G.floors = 5; run('finish'); L.handover(G);
+  G.notes.concat(G.review.map((x) => x.note), G.faults.map((f) => f.note)).forEach((n) => assert(L.NOTES[n], n));
   return [L.settle(G), G];
 }
-module.exports = { play, S };
-if (require.main === module) for (const j of L.JOBS) {
-  console.log('\n' + j.name);
-  for (const [name, s] of Object.entries(S)) {
-    const N = 3000, t = [], rk = {}; let col = 0, day = 0, sp = 0;
-    for (let k = 0; k < N; k++) { const [r, G] = play(j.id, k * 7919 + 13, s); t.push(r.total); rk[r.rank] = (rk[r.rank] || 0) + 1; col += r.collapsed; day += G.day; sp += G.spent; if (!Number.isFinite(r.total)) throw Error('NaN'); }
-    t.sort((a, b) => a - b);
-    console.log(name.padEnd(7, '　'), '平均', (t.reduce((a, b) => a + b) / N).toFixed(0).padStart(4), ' 10%/90%', t[N / 10], t[N * .9], ' 倒壊', (col / N * 100).toFixed(0) + '%', ' 日', (day / N).toFixed(0), ' 費用', (sp / N).toFixed(0), ['優', '良', '可', '不可'].map((x) => x + Math.round((rk[x] || 0) / N * 100)).join(' '));
-  }
+module.exports = { play, SEQ };
+if (require.main === module) for (const [name, s] of Object.entries({ 満点: { skill: 1 }, 満点_並行なし: { skill: 1, single: 1 }, 九割正解: { skill: 0.9 }, 八割正解: { skill: 0.8 }, 六割正解: { skill: 0.6 }, 当てずっぽう: { skill: 0.5 }, 全部通す: { skill: 1, blind: 1 } })) {
+  const t = [], rk = {}; let d = 0, rate = 0, N = 3000; for (let k = 0; k < N; k++) { const [r, G] = play(k * 7919 + 3, s); t.push(r.total); rk[r.rank] = (rk[r.rank] || 0) + 1; d += G.day; rate += r.rate; } t.sort((a, b) => a - b);
+  console.log(name.padEnd(8, '　'), '平均', (t.reduce((a, b) => a + b) / N).toFixed(0), '10%/90%', t[N / 10], t[N * 0.9], '日', (d / N).toFixed(0), '正答率', (rate / N).toFixed(0), ['優', '良', '可', '不可'].map((x) => x + Math.round((rk[x] || 0) / N * 100)).join(' '));
 }

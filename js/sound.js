@@ -33,6 +33,8 @@
     rain() { noise(1.6, 3500, 0.16); },
     quake(s) { noise(3, 140, Math.min(0.9, s * 0.8)); tone(42, 3, 'sine', 0.4, 30); for (let k = 0; k < 8; k++) noise(0.08, 2500, 0.06 * s, 0.3 + k * 0.3); },
     crash() { noise(1.4, 700, 0.8); tone(70, 1, 'sawtooth', 0.25, 25); },
-    stamp() { tone(110, 0.16, 'square', 0.18, 50, 0.7); },
+    stamp(at = 0) { tone(110, 0.16, 'square', 0.18, 50, at); },
+    // 打診：浮いたタイルは軽く高く響き、よいタイルは低くすぐ消える
+    tile(bad) { if (bad) { tone(1450, 0.16, 'triangle', 0.2, 1250); tone(2300, 0.09, 'sine', 0.08, 2000); } else { tone(420, 0.05, 'triangle', 0.24, 260); noise(0.03, 1200, 0.12); } },
   };
 })();
